@@ -1,0 +1,547 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>간호학과 건물 탈출 – 미로찾기</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: "Pretendard", "Malgun Gothic", "Apple SD Gothic Neo", sans-serif;
+    background: #0f1624; color: #e8eef7;
+    min-height: 100vh; display: flex; flex-direction: column; align-items: center;
+    user-select: none;
+  }
+  header { text-align: center; padding: 14px 10px 6px; }
+  header h1 { font-size: 22px; letter-spacing: -0.5px; }
+  header p { font-size: 13px; color: #9fb0c8; margin-top: 4px; }
+  #hud {
+    display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+    margin: 8px 0; font-size: 14px;
+  }
+  .chip {
+    background: #1b2638; border: 1px solid #2c3b55; border-radius: 999px;
+    padding: 5px 12px; white-space: nowrap;
+  }
+  .chip b { color: #7fd3ff; }
+  #wrap { position: relative; }
+  canvas { display: block; background: #000; border-radius: 10px; border: 2px solid #2c3b55; width: 612px; max-width: 96vw; height: auto; image-rendering: pixelated; }
+  #msg {
+    min-height: 22px; font-size: 14px; color: #ffd479; margin: 8px 0; text-align: center; padding: 0 10px;
+  }
+  .overlay {
+    position: absolute; inset: 0; background: rgba(8, 12, 20, 0.92);
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    text-align: center; padding: 24px; border-radius: 10px; gap: 12px;
+  }
+  .overlay.hidden { display: none; }
+  .overlay h2 { font-size: 22px; }
+  .overlay p { font-size: 14px; line-height: 1.6; color: #c9d5e6; max-width: 440px; }
+  .btn {
+    background: #3aa0ff; color: #fff; border: 0; border-radius: 8px;
+    padding: 10px 20px; font-size: 15px; font-weight: 700; cursor: pointer; font-family: inherit;
+  }
+  .btn:hover { background: #5cb2ff; }
+  .choices { display: flex; flex-direction: column; gap: 8px; width: 100%; max-width: 420px; }
+  .choices button {
+    background: #1b2638; color: #e8eef7; border: 1px solid #34486a; border-radius: 8px;
+    padding: 10px 12px; font-size: 14px; text-align: left; cursor: pointer; font-family: inherit;
+  }
+  .choices button:hover { background: #24344d; border-color: #3aa0ff; }
+  .choices button.correct { background: #1f6b3f; border-color: #3fd17a; }
+  .choices button.wrong { background: #6b1f2a; border-color: #ff5a6e; }
+  #pad { display: grid; grid-template-columns: repeat(3, 56px); gap: 6px; margin: 6px 0 20px; }
+  #pad button {
+    height: 56px; font-size: 22px; background: #1b2638; color: #e8eef7;
+    border: 1px solid #34486a; border-radius: 10px; touch-action: manipulation;
+  }
+  #pad button:active { background: #2e4466; }
+  .legend { font-size: 12px; color: #9fb0c8; margin-bottom: 4px; text-align: center; line-height: 1.7; }
+</style>
+</head>
+<body>
+<header>
+  <h1>🏥 화성의과학대학교 간호학과 건물 탈출</h1>
+  <p>야간 실습이 끝났는데 건물 불이 꺼졌다! 출입카드를 찾아 1층 출구까지 탈출하자.</p>
+</header>
+
+<div id="hud">
+  <span class="chip">층: <b id="floor">5층</b></span>
+  <span class="chip">출입카드: <b id="card">❌</b></span>
+  <span class="chip">시간: <b id="time">0.0</b>초</span>
+  <span class="chip">🩹 간호 키트: <b id="kit">0</b></span>
+  <span class="chip">🔦 배터리: <b id="battery">100</b>%</span>
+</div>
+
+<div id="wrap">
+  <canvas id="c" width="600" height="600"></canvas>
+
+  <div class="overlay" id="start">
+    <h2>🩺 야간 실습실 탈출</h2>
+    <p>
+      당신은 간호학과 학생.<br>
+      시뮬레이션 실습을 마치고 나니 정전으로 건물이 깜깜해졌어요.<br><br>
+      각 층에서 <b>💳 출입카드</b>를 찾아 <b>🚪 계단</b>으로 내려가세요.<br>
+      계단 문을 열려면 <b>간호 퀴즈</b>를 맞혀야 해요 (틀리면 +10초).<br>
+      <b>🔋 배터리</b>로 손전등을 충전하고, <b>🩹 간호 키트</b>는 보너스 점수!<br>
+      순찰 중인 <b>👮 경비 아저씨</b>에게 걸리면 층 입구로 돌아가요.
+    </p>
+    <p>이동: 방향키 / WASD / 아래 버튼</p>
+    <button class="btn" id="startBtn">탈출 시작!</button>
+  </div>
+
+  <div class="overlay hidden" id="quiz">
+    <h2>🚪 계단 문 잠금 해제 퀴즈</h2>
+    <p id="qText"></p>
+    <div class="choices" id="qChoices"></div>
+    <p id="qFeedback" style="min-height:22px"></p>
+  </div>
+
+  <div class="overlay hidden" id="end">
+    <h2 id="endTitle">🎉 탈출 성공!</h2>
+    <p id="endText"></p>
+    <button class="btn" id="againBtn">다시 하기</button>
+  </div>
+</div>
+
+<div id="msg"></div>
+<div class="legend">🧑‍⚕️ 나 · 💳 출입카드 · 🚪 계단/출구 · 🔋 배터리 · 🩹 간호 키트 · 👮 경비</div>
+
+<div id="pad">
+  <span></span><button data-d="up">▲</button><span></span>
+  <button data-d="left">◀</button><button data-d="down">▼</button><button data-d="right">▶</button>
+</div>
+
+<script>
+// 스프라이트 데이터: sprites/make_sprites.py (sprite-forge) 가 자동으로 채워 넣어요.
+/*SPRITES_START*/const SPRITES = {"nurse":"data:image/png;base64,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","guard":"data:image/png;base64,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","floor0_0":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAUklEQVR42mNcdenIfwYKAAsDAwODgYY2ZQYwMDAwfPn0GUWCh48XQwwbYMIlQYxmvAYQC0ayATx8vIQN+Pj+AwOhWMJrAL+gwGgsUMMAWHThAgCCWhK/UWqOUwAAAABJRU5ErkJggg==","floor0_1":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAXklEQVR42mNcdenIfwYKAAsDAwODgYY2ZQYwMDAwfPn0mSwDmIhR9PH9B8oM4BcUwGkQEynOhRmE0wAePl7KwoCcgGRioBCMBAPwJSKiDMAW9yR7AV/6YCJGM770AQAb+hXmCaTGygAAAABJRU5ErkJggg==","wallF0_plain":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAS0lEQVR42mP0iyn7z0ABYHnz6hkl+hmYGCgEFBvAeObyeYrCgPHFhzf/h3YYDAMDWDKOrKLMgDeXbzEMaDpgdHNwoyw3PnpCWW4EAHfUGNhI5FikAAAAAElFTkSuQmCC","wallF0_board":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAjElEQVR42mP0iyn7z0ABYHnz6hkl+hmYGCgEFBvAeObyeYrCgPHFhzdwA3a0RBGlyaNmGSIQ0SVVlKQYzFKmwfmn5mQxCM27xfAuSY2BgYGB4c69Z6SHgcoiBQYzh1+0CUQWbIKn5mSRbwC6HyFieGIhYMs0CpPy5VsMVEsHZBng5uBGmRcePaEsNwIALrkuHnInIKMAAAAASUVORK5CYII=","wallF0_window":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAjElEQVR42mP0iyn7z0ABYHnz6hkl+hmYGCgEFBvAeObyeYrCgPHFhzdwAxxMHIjSdODMAUQgokvuu3SZYcOltwwMDAwMk2IcGNxqljFUhOkydKy6zMDAwMCwqyUKfxjANCMDmGas0YgucOPGMzrHAqWByBiwZRqFSfnyLep5gSwD3BzcKPPCoyeU5UYAzLQ2aBE0mfUAAAAASUVORK5CYII=","wallF0_poster":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAcklEQVR42mP0iyn7z0ABYHnz6hkl+hmYGCgEFBvAeObyeYrCgPHFhzcYBmTsasKqeIZbHXEGCHFxYTXg3bdvmLGAy2lzzqEqTjHiIi0QkTXg0kydWKA4DDKOrGKgLClfvkV9L5BkgJuDG2W58dETynIjALcvLZ6IIuRhAAAAAElFTkSuQmCC","wallF0_extinguisher":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAeElEQVR42mP0iyn7z0ABYHnz6hkl+hmYGCgEFBvAeObyeYrCgPHFhzc4DXAwcWBgYGBgOHDmAOkGvHPxg7MPvHrHEHTpyAAEosqxPZQZcMfKhfbRyJJxZBVWiTY0Pi51LG8u3yLKJlzqKI5GRjcHN8py46MnlOVGAEvMM4/fYb7zAAAAAElFTkSuQmCC","floor1_0":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAUElEQVR42mNcdejefwYKAAsDAwODka4iZQYwMDAwfPn8lSwDmBgoBPQxgIeXmzID8IXPEAkDGPj44R1lBvALCOE2AF9IE+WFYZgSsYU4NgAA8FESmNP3FyEAAAAASUVORK5CYII=","floor1_1":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAZElEQVR42mNcdejefwYKAAsDAwODka4iZQYwMDAwfPn8lSwDmIhRxMPLTZwBHz+8w6oIm+tghqIYwC8gRLTTYYYyMVAIhpAB2AKYh5ebeAOwBfCXz1/pHAbYvEGSAdi8MfDRCAAfURjJfrMU2AAAAABJRU5ErkJggg==","wallF1_plain":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAS0lEQVR42mP0iyn7z0ABYHnz6hkl+hmYGCgEFBvAeP7yDYrCgPHNh2//h3YYDAMDWPKWUZYSWV7eOskwoOmA0c3BjbLc+OgJZWEAAO3wGRdfEcnwAAAAAElFTkSuQmCC","wallF1_board":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAjUlEQVR42mP0iyn7z0ABYHnz6hkl+hmYGCgEFBvAeP7yDYrCgPHNh29wA7a0BBClyadmAyIQ0SVVlKQYzFKmwfmn5mQxCM27xfAuSY2BgYGB4c69Z6SHgcoiBQYzh1+0CUQWbIKn5mSRbwC6HyFieGIhatodypLyy1snGaiWDsgywM3BjTIvPHpCWW4EALRJLms7U0ExAAAAAElFTkSuQmCC","wallF1_window":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAjUlEQVR42mP0iyn7z0ABYHnz6hkl+hmYGCgEFBvAeP7yDYrCgPHNh29wA2xMzIjSdOTMKUQgokvuu3SZYcOltwwMDAwMk2IcGNxqljFUhOkydKy6zMDAwMCwqyUKfxjANCMDmGas0YgucOPGMzrHAqWByBg17Q5lSfnlrZPU8wJZBrg5uFHmhUdPKMuNAGVVNsNekjWqAAAAAElFTkSuQmCC","wallF1_poster":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAcElEQVR42mP0iyn7z0ABYHnz6hkl+hmYGCgEFBvAeP7yDYrCgPHNh28YBqTsqsCqeI5bB3EG8HFht+3TNyyxgMtpc86hqk4x4iItEJE14NJMnVigOAzyllGWElle3jpJfS+QZICbgxtlufHRE8rCAACvyiv52RBwxAAAAABJRU5ErkJggg==","wallF1_extinguisher":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAeElEQVR42mP0iyn7z0ABYHnz6hkl+hmYGCgEFBvAeP7yDYrCgPHNh284DbAxMWNgYGBgOHLmFOkGvHJxgbMPvHrHEHbp3AAEosqxPZQZcMfKhfbRyJK3DHtKrEHj41LH8vLWSaJswqWO4mhkdHNwoyw3PnpCWW4EAPP8M+lqwyjMAAAAAElFTkSuQmCC","floor2_0":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAT0lEQVR42mM8s2/BfwYKAAsDAwODpq4JZQYwMDAwfP78BasCXl4enHIMDAwMTIRswKeZKAMIAfob8P7DJ8oMEBTgG+phMBqNJEYjum3YAAB87hVciudhfAAAAABJRU5ErkJggg==","floor2_1":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAWUlEQVR42mM8s2/BfwYKAAsDAwODpq4JZQYwMDAwfP78hSwDmBgoBAQN4OXlocwAQl6jvReGkQHvP3yizABBAT7SDCAU/wQNIDZpMxHyI9FhgOxHbM7HFQYApTUV103HaiYAAAAASUVORK5CYII=","wallF2_plain":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAS0lEQVR42mP0iyn7z0ABYHnz6hkl+hmYGCgEFBvAeO3iMYrCgPHLu0f/h3YYDAMDWK7My6PMgHN33zAMaDpgdHNwoyw3PnpCWW4EAIAbGN/jhaAWAAAAAElFTkSuQmCC","wallF2_board":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAjUlEQVR42mP0iyn7z0ABYHnz6hkl+hmYGCgEFBvAeO3iMYrCgPHLu0dwA9a0pRClKaRqDiIQ0SVVlKQYzFKmwfmn5mQxCM27xfAuSY2BgYGB4c69Z6SHgcoiBQYzh1+0CUQWbIKn5mSRbwC6HyFieGLhRE8AZUn53N03DFRLB2QZ4ObgRpkXHj2hLDcCADcWLiXLMDBcAAAAAElFTkSuQmCC","wallF2_window":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAjUlEQVR42mP0iyn7z0ABYHnz6hkl+hmYGCgEFBvAeO3iMYrCgPHLu0dwA0zMvIjSdObUNkQgokvuu3SZYcOltwwMDAwMk2IcGNxqljFUhOkydKy6zMDAwMCwqyUKfxjANCMDmGas0YgucOPGMzrHAqWByHiiJ4CypHzu7hvqeYEsA9wc3CjzwqMnlOVGANUnNm/MfizrAAAAAElFTkSuQmCC","wallF2_poster":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAdElEQVR42mP0iyn7z0ABYHnz6hkl+hmYGCgEFBvAeO3iMYrCgPHLu0cYBsTs6cGqeIlLCXEGsPGIYDXg15c3mLGAy2lzzn1D4acYcZEWiMgacGmmTixQHAZX5uVR5AKWc3ffUN8LJBng5uBGWW589ISy3AgAv6ItpXXUGg4AAAAASUVORK5CYII=","wallF2_extinguisher":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAe0lEQVR42mP0iyn7z0ABYHnz6hkl+hmYGCgEFBvAeO3iMYrCgPHLu0c4DTAx82JgYGBgOHNqG+kGPHKLgLMPvHrHEHdh1wAEosqxPZQZcMfKhfbRyHJlXh5WCT40Pi51LOfuvsEq4YDGx6WO4mhkdHNwoyw3PnpCWW4EAAwbM2ZwNtVpAAAAAElFTkSuQmCC","floor3_0":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAgElEQVR42mNcUOLzn4ECwMLAwMCgoiQDF+DmZGP4+v0X0QYwoQtg0/zp6w/iDcAG+Lg58Hvhzr0n5IcBsv/RwZ17TwiGDxM+/xETPkz4/EeUFwj5n5A8PAxIjX9Y+DCRG/9EpQNiwoeFkjRw594T7OmAmPgnKSnjCx8mcp0PCx8A/Ks9w3RA590AAAAASUVORK5CYII=","floor3_1":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAhUlEQVR42mNcUOLzn4ECwKKiJIMheOfeEwZkcW5ONoav339hNYCJGFuwaf709QfxBmADfNwcEC/cufcEqwJc4hhhoK+thNN/uAxGDh8mfP4jBjDh8x9RXiDWr7jCByUdkBL/RKUDYsKHidz4xxkGpIYJ1rxATPzDwoeJ3PiHhQ8TufEPAwClBENhbJi8GAAAAABJRU5ErkJggg==","wallF3_plain":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAS0lEQVR42mP0iyn7z0ABYHnz6hkl+hmYGCgEFBvAePHMYYrCgPHdi3v/h3YYDAMDWKYUraPMgPsv7zIMaDpgdHNwoyw3PnpCWW4EAPYcGJQFWHB7AAAAAElFTkSuQmCC","wallF3_board":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAjElEQVR42mP0iyn7z0ABYHnz6hkl+hmYGCgEFBvAePHMYYrCgPHdi3twAzb1ZBClya9kBiIQ0SVVlKQYzFKmwfmn5mQxCM27xfAuSY2BgYGB4c69Z6SHgcoiBQYzh1+0CUQWbIKn5mSRbwC6HyFieGKhKaqHsqR8/+VdBqqlA7IMcHNwo8wLj55QlhsBm2Utyg+ADFYAAAAASUVORK5CYII=","wallF3_window":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAjUlEQVR42mP0iyn7z0ABYHnz6hkl+hmYGCgEFBvAePHMYYrCgPHdi3twA6xs/IjSdOzIJkQgokvuu3SZYcOltwwMDAwMk2IcGNxqljFUhOkydKy6zMDAwMCwqyUKfxjANCMDmGas0YgucOPGMzrHAqWByNgU1UNZUr7/8i71vECWAW4ObpR54dETynIjACPDNgRjz2oEAAAAAElFTkSuQmCC","wallF3_poster":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAeUlEQVR42mP0iyn7z0ABYHnz6hkl+hmYGCgEFBvAePHMYYrCgPHdi3sYBiQdmoBV8Ty7AuIM4BGSwGrAl3cvMGMBl9PmnPuGwk8x4iItEJE14NJMlVhgwSeJz2a4AVOK1lHmgvsv7zJQPR2QZICbgxtlufHRE8pyIwA4ZScqeow0ZQAAAABJRU5ErkJggg==","wallF3_extinguisher":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAeElEQVR42mP0iyn7z0ABYHnz6hkl+hmYGCgEFBvAePHMYYrCgPHdi3s4DbCy8WNgYGBgOHZkE+kGvPCJgbMPvHrHEHFq2wAEosqxPZQZcMfKhfbRyDKlaB1WiRA0Pi51LPdf3iXKJlzqKI5GRjcHN8py46MnlOVGAE5KMvPi608HAAAAAElFTkSuQmCC","floor4_0":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAZ0lEQVR42mPct+/EfwYKAAsDAwODoaE2ZQYwMDAwfP78mSwDmBgoBANjwIcP7ykzQEBAkAZe4OXlpcyAwRuNHz68Rwl1slyAHOokGQCzGZsLYIHORIztAgKCGIbAAp0Jn+3ITsflDQAaZyGcDtT3agAAAABJRU5ErkJggg==","floor4_1":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAcElEQVR42rWRQQrAIAwEt+I1YN/Rk/8Hz/2NgTygXoNIGrXNTSHD7OYo5X6wMREAcr72AAAgIkuAoB/M1bVERGNASqcLoG0DNudfAHN97cUEeDpxRbAsgkdfm/SwOKvf/39/hVHeqQ5G6tY1liJoowZIcSc8EB9fLQAAAABJRU5ErkJggg==","wallF4_plain":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAS0lEQVR42mP0iyn7z0ABYHnz6hkl+hmYGCgEFBvAePnyNYrCgPHDhy//h3YYDAMDGN3yVlGWlN89ucowoOmA0c3BjTIvPHpCWW4EAI2YGZh3ux22AAAAAElFTkSuQmCC","wallF4_board":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAjUlEQVR42mP0iyn7z0ABYHnz6hkl+hmYGCgEFBvAePnyNYrCgPHDhy9wAza0BBGlKaBmHSIQ0SVVlKQYzFKmwfmn5mQxCM27xfAuSY2BgYGB4c69Z6SHgcoiBQYzh1+0CUQWbIKn5mSRbwC6HyFieGLBLW8VZUn53ZOrDFRLB2QZ4ObgRpkXHj2hLDcCAFG2Lh4/emmnAAAAAElFTkSuQmCC","wallF4_window":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAjUlEQVR42mP0iyn7z0ABYHnz6hkl+hmYGCgEFBvAePnyNYrCgPHDhy9wAyxMLIjSdOLMCUQgokvuu3SZYcOltwwMDAwMk2IcGNxqljFUhOkydKy6zMDAwMCwqyUKfxjANCMDmGas0YgucOPGMzrHAqWByOiWt4qypPzuyVXqeYEsA9wc3CjzwqMnlOVGAAWANnhT4xxzAAAAAElFTkSuQmCC","wallF4_poster":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAc0lEQVR42mP0iyn7z0ABYHnz6hkl+hmYGCgEFBvAePnyNYrCgPHDhy8YBiTsqsKqeIFbG3EGcHFh99m3b/8wYwGX0+ac+4bCTzHiIi0QkTXg0kydWKA0DBjd8lZRlpTfPblKfS+QZICbgxtlXnj0hLLcCAAJQi5+6OJKrwAAAABJRU5ErkJggg==","wallF4_extinguisher":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAeElEQVR42mP0iyn7z0ABYHnz6hkl+hmYGCgEFBvAePnyNYrCgPHDhy84DbAwsWBgYGBgOHHmBOkGPHNxg7MPvHrHEHXpzAAEosqxPZQZcMfKhfbRyBJWtw2rxAQ0Pi51LO+eXCXKJlzqKI5GRjcHN8py46MnlOVGAEaiM1sUyPsUAAAAAElFTkSuQmCC","wallTop":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAASElEQVR42mP0iyn7z0AmuHfjAgMTA4WAhYGBgeHNq2dkG0CxC6jjBQYGBoZP716RpJFPSAzVAJjA0AuD0UAcFIF478YFigwAAE36EH/5RFliAAAAAElFTkSuQmCC","stairs_locked":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAhUlEQVR42mO0cov5b2dlwIAMsvbsYsAGprm4ofAPHbvAwMRAIWBhYGBgaAraxbDuXglc8JiBHlbFyO4MUuphcDgmxsBo5RbzX0aMhyzbn7z6AnGBkooKmQZcwO4FYsAg9EJMlxJJmpeU3UN44d2zO2S5QEhKBeKCgJAQsgw4dGzUC1TxAgBpfEqlPPvvNAAAAABJRU5ErkJggg==","exit_locked":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAkElEQVR42mOcNmfVfwYoMFowhwHO3reF4ZyTDwM2cC4hBc5mwqYAptlo3xYGo31b4GIwNjLAagBMM7ILzjn5YHURI7IXyAEscJaZE8K2c3cQ3jFSwS7+5xGmFwLUhLHagkscw4ANt95iVYRLHGcgkgIG3gAWbCEMC+VzLHIM587dgbNJcgGyBlyah0kgUmwAAAO6N000enjmAAAAAElFTkSuQmCC","stairs_open":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAhElEQVR42mO0cov5b2dlwIAMzgW9YcAGjNaJoPAPHbvAwMRAIWBhYGBgaAraxbDuXglc0OAeDtVIDg1S6mFwOCbGwGjlFvNfRoyHLNufvPoCcYGSigqZBlzA7gViwCD0QkyXEkmal5TdQ3jh3bM7ZLlASEoF4oKAkBCyDDh0bNQLVPECACC0So+9egNPAAAAAElFTkSuQmCC","exit_open":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAkklEQVR42mOcNmfVfwYomCSxAcZkuOS2gEFvVwIDNpD3IgDOZsKmAKb5ktsChktuC+BiMDYywGoATDOyC/R2JWB1ESOyF8gBLHCWmROcee7cHTjbyEgFu/ifR5heCFATxmoLLnEMAzbceotVES5xnIFIChh4A1iwhTAslM+xyDGcO3cHzibJBcgacGkeJoFIsQEAWl43YZLH390AAAAASUVORK5CYII=","card":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAuElEQVR42mNkwAGUpHT+I/PvPbvCiE0dCy7NB+TEUMQcGHT+YzOEBZdmh0evUMQPyIlhNYQRn7MFJAQYGBgYGD68+MCAyzssyJpVMpZhDQ8RdIEZUXCXMDFQCFDCYFOFFlGatGbgCcQgEx04e92ZKwwGCUtQ5C8siMEfCxtWTIKz/2HRQFQ6QAZnrjyAs010FEg3AJsmvAb8U3FC4TPdCUGTX4PbAGTnIkAPKhdNDd6UiAvgylgDAwCdRT+R9a+NZgAAAABJRU5ErkJggg==","battery":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAf0lEQVR42mNgoBAw4pJQktL5j8y/9+wKI9EGKEnp/F/W9gdFLKqKBashTIRsJiTHiK7AYp0TVs03jtxgYGBgYPjQ9wzFJUzYFM8z6iM6EJkojQWCBizge0S+AYQ04zWAGM14DUj4JIdCk+UFQpppFwtJ54rIz0z4kjK+TEU2AAB9eCfn5nq+AQAAAABJRU5ErkJggg==","kit":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAkklEQVR42mNgGGjAiEtCSUrnPzL/3rMrjEQboCSl87+O5Q+KWNMfFqyGsOCykYGBgWGSiAgDAwMDQ96bNxhqUAxTktL5/+PXH6LxkXN3/sMMY8IXQK/s3Bhe2bnhDUQmSmOBBZfN2Phih3bRyQUwm/DZTH0XnLnyAFN22iwGBgYGhkfY5KjlAkZ8KREfwJU3SAYA6fVbEarIZEwAAAAASUVORK5CYII="};/*SPRITES_END*/
+</script>
+<script>
+(() => {
+  const canvas = document.getElementById('c');
+  const ctx = canvas.getContext('2d');
+  const $ = id => document.getElementById(id);
+
+  // ---- 층 설정 (5층 → 1층) ----
+  const FLOORS = [
+    { name: '5층', label: '시뮬레이션 실습실', size: 9,  guards: 0, light: 4.2 },
+    { name: '4층', label: '기본간호학 실습실', size: 11, guards: 1, light: 3.8 },
+    { name: '3층', label: '강의실 복도',       size: 13, guards: 1, light: 3.5 },
+    { name: '2층', label: '교수 연구실',       size: 15, guards: 2, light: 3.2 },
+    { name: '1층', label: '로비',              size: 17, guards: 2, light: 3.0 },
+  ];
+
+  // ---- 간호 퀴즈 ----
+  const QUIZ = [
+    { q: '성인의 정상 호흡수(분당)로 가장 적절한 것은?', a: ['12~20회', '5~8회', '25~35회', '40~60회'], c: 0 },
+    { q: '손위생의 기본 시간으로 권장되는 것은 (물과 비누)?', a: ['40~60초', '5초', '10분', '1~2초'], c: 0 },
+    { q: '성인의 정상 맥박수(분당)는?', a: ['60~100회', '30~50회', '120~160회', '100~140회'], c: 0 },
+    { q: '투약의 기본 원칙 "5 Rights"에 포함되지 않는 것은?', a: ['정확한 가격', '정확한 환자', '정확한 용량', '정확한 경로'], c: 0 },
+    { q: '성인 심폐소생술(CPR) 시 가슴 압박 속도는?', a: ['분당 100~120회', '분당 60~80회', '분당 140~160회', '분당 30회'], c: 0 },
+    { q: '성인 CPR 가슴압박 : 인공호흡 비율은?', a: ['30 : 2', '15 : 1', '5 : 1', '10 : 5'], c: 0 },
+    { q: '정상 성인 체온(구강) 범위로 가장 적절한 것은?', a: ['36.5~37.5℃', '34~35℃', '38.5~39.5℃', '40℃ 이상'], c: 0 },
+    { q: '근육주사 시 흔히 사용하는 부위가 아닌 것은?', a: ['복부 피하지방', '둔부 복면(배둔근)', '삼각근', '외측광근'], c: 0 },
+    { q: '욕창 예방을 위해 침상 환자의 체위 변경 권장 간격은?', a: ['최소 2시간마다', '12시간마다', '하루 1회', '필요 없음'], c: 0 },
+    { q: '혈압 측정 시 커프의 위치로 옳은 것은?', a: ['심장 높이', '머리 높이', '무릎 높이', '상관없음'], c: 0 },
+    { q: '산소포화도(SpO₂)의 정상 범위로 적절한 것은?', a: ['95~100%', '70~80%', '50~60%', '85% 미만'], c: 0 },
+    { q: '무균술에서 멸균 영역의 경계로 간주되는 것은?', a: ['가장자리 2.5cm', '중앙 부분', '전체가 멸균', '경계 없음'], c: 0 },
+  ];
+
+  const DIRS = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] };
+  let state, maze, N, cell, player, items, guards, stairs, floorIdx;
+  let startTime, penalty, running = false, kit = 0, battery = 100, hasCard = false;
+  let usedQuiz = [], lastGuardMove = 0, rafId, msgTimer;
+
+  // ---- 미로 생성 (재귀 백트래킹) ----
+  function makeMaze(n) {
+    const g = Array.from({ length: n }, () => Array(n).fill(1));
+    const stack = [[1, 1]]; g[1][1] = 0;
+    while (stack.length) {
+      const [x, y] = stack[stack.length - 1];
+      const nb = [[2,0],[-2,0],[0,2],[0,-2]]
+        .map(([dx, dy]) => [x + dx, y + dy, dx, dy])
+        .filter(([nx, ny]) => nx > 0 && ny > 0 && nx < n - 1 && ny < n - 1 && g[ny][nx] === 1);
+      if (!nb.length) { stack.pop(); continue; }
+      const [nx, ny, dx, dy] = nb[Math.floor(Math.random() * nb.length)];
+      g[y + dy / 2][x + dx / 2] = 0; g[ny][nx] = 0;
+      stack.push([nx, ny]);
+    }
+    // 고리 몇 개 추가 (경비를 피할 우회로)
+    const loops = Math.floor(n * 0.8);
+    for (let i = 0; i < loops; i++) {
+      const x = 1 + Math.floor(Math.random() * (n - 2));
+      const y = 1 + Math.floor(Math.random() * (n - 2));
+      if (g[y][x] === 1) {
+        const h = g[y][x-1] === 0 && g[y][x+1] === 0 && g[y-1][x] === 1 && g[y+1][x] === 1;
+        const v = g[y-1][x] === 0 && g[y+1][x] === 0 && g[y][x-1] === 1 && g[y][x+1] === 1;
+        if (h || v) g[y][x] = 0;
+      }
+    }
+    return g;
+  }
+
+  // BFS 거리
+  function distances(sx, sy) {
+    const d = Array.from({ length: N }, () => Array(N).fill(-1));
+    const q = [[sx, sy]]; d[sy][sx] = 0;
+    while (q.length) {
+      const [x, y] = q.shift();
+      for (const [dx, dy] of Object.values(DIRS)) {
+        const nx = x + dx, ny = y + dy;
+        if (maze[ny] && maze[ny][nx] === 0 && d[ny][nx] < 0) { d[ny][nx] = d[y][x] + 1; q.push([nx, ny]); }
+      }
+    }
+    return d;
+  }
+
+  function openCells() {
+    const list = [];
+    for (let y = 1; y < N - 1; y++) for (let x = 1; x < N - 1; x++) if (maze[y][x] === 0) list.push([x, y]);
+    return list;
+  }
+
+  function setupFloor() {
+    const f = FLOORS[floorIdx];
+    N = f.size; cell = Math.floor(612 / N);
+    canvas.width = canvas.height = N * cell;
+    maze = makeMaze(N);
+    player = { x: 1, y: 1, sx: 1, sy: 1, px: 1, py: 1, t: 0, dir: 'down', step: 0 };
+    buildTileMap();
+    hasCard = false;
+
+    const d = distances(1, 1);
+    const cells = openCells().filter(([x, y]) => !(x === 1 && y === 1));
+    cells.sort((a, b) => d[b[1]][b[0]] - d[a[1]][a[0]]);
+    stairs = { x: cells[0][0], y: cells[0][1] };
+
+    // 출입카드: 계단과 다른 방향의 먼 곳
+    const far = cells.filter(([x, y]) => d[y][x] > d[stairs.y][stairs.x] * 0.45 &&
+      Math.abs(x - stairs.x) + Math.abs(y - stairs.y) > N * 0.5);
+    const cardPos = (far.length ? far : cells.slice(1))[Math.floor(Math.random() * (far.length || cells.length - 1))];
+
+    items = [{ type: 'card', x: cardPos[0], y: cardPos[1] }];
+    const free = cells.filter(([x, y]) => !(x === stairs.x && y === stairs.y) && !(x === cardPos[0] && y === cardPos[1]) && d[y][x] > 2);
+    shuffle(free);
+    const nBat = 2 + Math.floor(floorIdx / 2), nKit = 3;
+    for (let i = 0; i < nBat && free.length; i++) { const [x, y] = free.pop(); items.push({ type: 'battery', x, y }); }
+    for (let i = 0; i < nKit && free.length; i++) { const [x, y] = free.pop(); items.push({ type: 'kit', x, y }); }
+
+    guards = [];
+    const gCells = free.filter(([x, y]) => d[y][x] > N);
+    for (let i = 0; i < f.guards && gCells.length; i++) {
+      const [x, y] = gCells.splice(Math.floor(Math.random() * gCells.length), 1)[0];
+      guards.push({ x, y, px: x, py: y, dir: null, face: 'down', t: 0, step: 0 });
+    }
+
+    $('floor').textContent = f.name;
+    updateHud();
+    say(`📍 ${f.name} ${f.label} — 출입카드를 찾아요!`);
+  }
+
+  function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+
+  function say(t, ms = 2600) {
+    $('msg').textContent = t;
+    clearTimeout(msgTimer);
+    msgTimer = setTimeout(() => { $('msg').textContent = ''; }, ms);
+  }
+
+  function updateHud() {
+    $('card').textContent = hasCard ? '✅' : '❌';
+    $('kit').textContent = kit;
+    $('battery').textContent = Math.round(battery);
+  }
+
+  // ---- 이동 ----
+  function move(dir) {
+    if (!running) return;
+    const [dx, dy] = DIRS[dir];
+    const nx = player.x + dx, ny = player.y + dy;
+    player.dir = dir;
+    if (maze[ny][nx] !== 0) return;
+    player.px = player.x; player.py = player.y; player.t = performance.now(); player.step++;
+    player.x = nx; player.y = ny;
+    battery = Math.max(0, battery - 0.6);
+
+    const idx = items.findIndex(it => it.x === nx && it.y === ny);
+    if (idx >= 0) {
+      const it = items.splice(idx, 1)[0];
+      if (it.type === 'card') { hasCard = true; say('💳 출입카드 획득! 이제 계단 🚪 으로 가세요.'); }
+      if (it.type === 'battery') { battery = Math.min(100, battery + 40); say('🔋 손전등 배터리 충전! (+40%)'); }
+      if (it.type === 'kit') { kit++; say('🩹 간호 키트 획득! (청진기·펜라이트·알코올솜)'); }
+    }
+    checkGuard();
+    if (nx === stairs.x && ny === stairs.y) {
+      if (!hasCard) say('🔒 출입카드가 있어야 계단 문이 열려요!');
+      else openQuiz();
+    }
+    updateHud();
+  }
+
+  function checkGuard() {
+    for (const g of guards) {
+      if (g.x === player.x && g.y === player.y) {
+        penalty += 5;
+        player.x = player.px = player.sx; player.y = player.py = player.sy; player.dir = 'down';
+        say('👮 "학생! 이 시간에 뭐 해요?" — 층 입구로 돌아갔어요 (+5초)');
+        return;
+      }
+    }
+  }
+
+  function moveGuards() {
+    for (const g of guards) {
+      const opts = Object.values(DIRS).filter(([dx, dy]) => maze[g.y + dy][g.x + dx] === 0);
+      // 플레이어가 가까우면 추적
+      const dist = Math.abs(g.x - player.x) + Math.abs(g.y - player.y);
+      let choice;
+      if (dist <= 4 && Math.random() < 0.6) {
+        choice = opts.sort((a, b) =>
+          (Math.abs(g.x + a[0] - player.x) + Math.abs(g.y + a[1] - player.y)) -
+          (Math.abs(g.x + b[0] - player.x) + Math.abs(g.y + b[1] - player.y)))[0];
+      } else {
+        const forward = opts.filter(([dx, dy]) => !(g.dir && dx === -g.dir[0] && dy === -g.dir[1]));
+        const pool = forward.length ? forward : opts;
+        choice = pool[Math.floor(Math.random() * pool.length)];
+      }
+      if (choice) {
+        g.px = g.x; g.py = g.y; g.x += choice[0]; g.y += choice[1]; g.dir = choice;
+        g.face = choice[0] > 0 ? 'right' : choice[0] < 0 ? 'left' : choice[1] > 0 ? 'down' : 'up';
+        g.t = performance.now(); g.step++;
+      }
+    }
+    checkGuard();
+  }
+
+  // ---- 퀴즈 ----
+  function openQuiz() {
+    running = false;
+    let pool = QUIZ.map((_, i) => i).filter(i => !usedQuiz.includes(i));
+    if (!pool.length) { usedQuiz = []; pool = QUIZ.map((_, i) => i); }
+    const qi = pool[Math.floor(Math.random() * pool.length)];
+    usedQuiz.push(qi);
+    const q = QUIZ[qi];
+    $('qText').textContent = q.q;
+    $('qFeedback').textContent = '';
+    const box = $('qChoices'); box.innerHTML = '';
+    const order = shuffle(q.a.map((t, i) => i));
+    let answered = false;
+    order.forEach(i => {
+      const b = document.createElement('button');
+      b.textContent = q.a[i];
+      b.onclick = () => {
+        if (answered) return;
+        if (i === q.c) {
+          answered = true;
+          b.classList.add('correct');
+          $('qFeedback').textContent = '✅ 정답! 문이 열렸어요.';
+          setTimeout(nextFloor, 900);
+        } else {
+          b.classList.add('wrong'); b.disabled = true;
+          penalty += 10;
+          $('qFeedback').textContent = '❌ 오답! +10초 패널티. 다시 골라보세요.';
+        }
+      };
+      box.appendChild(b);
+    });
+    $('quiz').classList.remove('hidden');
+  }
+
+  function nextFloor() {
+    $('quiz').classList.add('hidden');
+    floorIdx++;
+    if (floorIdx >= FLOORS.length) return finish();
+    setupFloor();
+    running = true;
+  }
+
+  function elapsed() { return (performance.now() - startTime) / 1000 + penalty; }
+
+  function finish() {
+    running = false;
+    const t = elapsed();
+    const score = Math.max(0, Math.round(10000 - t * 40 + kit * 300));
+    const best = Number(localStorage.getItem('nursing_maze_best') || 0);
+    const isBest = score > best;
+    if (isBest) localStorage.setItem('nursing_maze_best', score);
+    let grade = t < 90 ? '🏅 응급실 에이스 간호사' : t < 150 ? '🩺 믿음직한 병동 간호사' : t < 240 ? '📋 성실한 실습 학생' : '😴 피곤한 새내기';
+    $('endTitle').textContent = '🎉 건물 탈출 성공!';
+    $('endText').innerHTML =
+      `드디어 1층 로비를 빠져나왔어요. 수고했어요!<br><br>` +
+      `기록: <b>${t.toFixed(1)}초</b> (패널티 포함)<br>` +
+      `간호 키트: <b>${kit}개</b><br>` +
+      `점수: <b>${score}</b>${isBest ? ' 🎊 최고 기록!' : ` (최고 ${best})`}<br>` +
+      `칭호: <b>${grade}</b>`;
+    $('end').classList.remove('hidden');
+  }
+
+  function startGame() {
+    floorIdx = 0; kit = 0; battery = 100; penalty = 0; usedQuiz = [];
+    setupFloor();
+    startTime = performance.now();
+    lastGuardMove = performance.now();
+    running = true;
+    $('start').classList.add('hidden');
+    $('end').classList.add('hidden');
+  }
+
+  // ---- 스프라이트 ----
+  const IMG = {};
+  for (const [k, src] of Object.entries(SPRITES)) { IMG[k] = new Image(); IMG[k].src = src; }
+  const FW = 16, FH = 20, SHEET_ROW = { down: 0, left: 1, right: 2, up: 3 };
+  const WALL_DECOR = ['board', 'window', 'poster', 'extinguisher'];
+  let tileMap = [];
+
+  function hash(x, y) { let h = (x * 374761393 + y * 668265263 + floorIdx * 2147483647) | 0; h = (h ^ (h >>> 13)) * 1274126177; return ((h ^ (h >>> 16)) >>> 0) / 4294967296; }
+
+  function buildTileMap() {
+    tileMap = maze.map((row, y) => row.map((v, x) => {
+      if (v === 0) return `floor${floorIdx}_${hash(x, y) < 0.8 ? 0 : 1}`;
+      if (y + 1 < N && maze[y + 1][x] === 0) {
+        const r = hash(x + 7, y + 3);
+        return `wallF${floorIdx}_${r < 0.78 ? 'plain' : WALL_DECOR[Math.floor((r - 0.78) / 0.22 * WALL_DECOR.length)]}`;
+      }
+      return 'wallTop';
+    }));
+  }
+
+  // 이전 칸 → 현재 칸으로 부드럽게 이동
+  function tween(o, dur, now) {
+    const k = Math.min(1, (now - (o.t || 0)) / dur);
+    return { x: o.px + (o.x - o.px) * k, y: o.py + (o.y - o.py) * k, moving: k < 1 };
+  }
+
+  function shadow(cx, cy, r) {
+    ctx.fillStyle = 'rgba(20, 24, 40, 0.28)';
+    ctx.beginPath();
+    ctx.ellipse(cx * cell, cy * cell, cell * r, cell * r * 0.4, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  function drawActor(a, now) {
+    const o = a.o, p = a.pos;
+    const face = a.me ? o.dir : o.face;
+    // 걷는 중이면 4프레임 순환, 멈추면 서 있는 프레임(1)
+    const frame = p.moving ? (o.step % 2) * 2 + (now - o.t < a.dur / 2 ? 0 : 1) : 1;
+    const w = cell * 0.95, h = w * FH / FW;
+    const dx = p.x * cell + (cell - w) / 2, dy = p.y * cell + cell - h + cell * 0.02;
+    shadow(p.x + 0.5, p.y + 0.93, 0.3);
+    ctx.drawImage(IMG[a.sheet], frame * FW, SHEET_ROW[face] * FH, FW, FH, dx, dy, w, h);
+  }
+
+  // ---- 그리기 ----
+  function draw(now) {
+    const f = FLOORS[floorIdx] || FLOORS[FLOORS.length - 1];
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    if (!maze) { rafId = requestAnimationFrame(draw); return; }
+
+    if (running) {
+      $('time').textContent = elapsed().toFixed(1);
+      battery = Math.max(0, battery - 0.012);
+      if (Math.round(battery) !== Number($('battery').textContent)) updateHud();
+      const speed = Math.max(260, 520 - floorIdx * 50);
+      if (now - lastGuardMove > speed) { moveGuards(); lastGuardMove = now; }
+    }
+
+    ctx.imageSmoothingEnabled = false;
+
+    // 바닥 / 벽 타일
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+      ctx.drawImage(IMG[tileMap[y][x]], x * cell, y * cell, cell, cell);
+      // 벽 바로 아래 바닥에 그림자
+      if (maze[y][x] === 0 && y > 0 && maze[y - 1][x] === 1) {
+        ctx.fillStyle = 'rgba(20, 24, 40, 0.22)';
+        ctx.fillRect(x * cell, y * cell, cell, Math.round(cell * 0.22));
+      }
+    }
+
+    // 계단 / 출구
+    const last = floorIdx === FLOORS.length - 1;
+    ctx.drawImage(IMG[(last ? 'exit_' : 'stairs_') + (hasCard ? 'open' : 'locked')],
+      stairs.x * cell, stairs.y * cell, cell, cell);
+
+    // 아이템 (둥실둥실 + 바닥 그림자)
+    for (const it of items) {
+      const bob = Math.sin(now / 260 + it.x + it.y) * cell * 0.06;
+      shadow(it.x + 0.5, it.y + 0.85, 0.28);
+      ctx.drawImage(IMG[it.type], it.x * cell + cell * 0.1, it.y * cell + cell * 0.02 + bob, cell * 0.8, cell * 0.8);
+    }
+
+    // 캐릭터: y 순으로 그려서 앞뒤가 자연스럽게
+    const guardDur = Math.max(260, 520 - floorIdx * 50) * 0.9;
+    const actors = guards.map(g => ({ sheet: 'guard', o: g, dur: guardDur }))
+      .concat([{ sheet: 'nurse', o: player, dur: 120, me: true }]);
+    actors.forEach(a => { a.pos = tween(a.o, a.dur, now); });
+    actors.sort((a, b) => a.pos.y - b.pos.y);
+    for (const a of actors) drawActor(a, now);
+
+    // 손전등 시야 (어둠)
+    const radius = cell * (f.light * (0.45 + 0.55 * battery / 100) + 0.8);
+    const pp = tween(player, 120, now);
+    const px = pp.x * cell + cell / 2, py = pp.y * cell + cell / 2;
+    const grad = ctx.createRadialGradient(px, py, radius * 0.35, px, py, radius);
+    grad.addColorStop(0, 'rgba(0,0,0,0)');
+    grad.addColorStop(1, 'rgba(0,0,0,0.97)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.rect(0, 0, canvas.width, canvas.height);
+    ctx.fill();
+
+    // 비상구 유도등 느낌: 출입카드 획득 시 계단 위치를 희미하게 표시
+    if (hasCard) {
+      ctx.globalAlpha = 0.5 + 0.3 * Math.sin(now / 300);
+      ctx.fillStyle = '#3fd17a';
+      ctx.font = `bold ${cell * 0.45}px sans-serif`;
+      ctx.fillText('EXIT', stairs.x * cell + cell / 2, stairs.y * cell - cell * 0.15 > 8 ? stairs.y * cell - cell * 0.15 : stairs.y * cell + cell * 1.2);
+      ctx.globalAlpha = 1;
+    }
+
+    // 층 표시
+    ctx.fillStyle = 'rgba(15,22,36,0.8)';
+    ctx.fillRect(8, 8, 190, 28);
+    ctx.fillStyle = '#7fd3ff';
+    ctx.font = 'bold 14px "Malgun Gothic", sans-serif';
+    ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+    ctx.fillText(`${f.name} · ${f.label}`, 16, 22);
+
+    rafId = requestAnimationFrame(draw);
+  }
+
+  // ---- 입력 ----
+  const KEYMAP = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', w: 'up', s: 'down', a: 'left', d: 'right', W: 'up', S: 'down', A: 'left', D: 'right' };
+  window.addEventListener('keydown', e => {
+    const d = KEYMAP[e.key];
+    if (d) { e.preventDefault(); move(d); }
+    if (e.key === 'Enter' && !$('start').classList.contains('hidden')) startGame();
+  });
+  let holdTimer;
+  document.querySelectorAll('#pad button').forEach(b => {
+    const d = b.dataset.d;
+    const startHold = e => { e.preventDefault(); move(d); clearInterval(holdTimer); holdTimer = setInterval(() => move(d), 140); };
+    const stopHold = () => clearInterval(holdTimer);
+    b.addEventListener('pointerdown', startHold);
+    b.addEventListener('pointerup', stopHold);
+    b.addEventListener('pointerleave', stopHold);
+    b.addEventListener('pointercancel', stopHold);
+  });
+  // 스와이프
+  let ts;
+  canvas.addEventListener('touchstart', e => { ts = e.touches[0]; }, { passive: true });
+  canvas.addEventListener('touchend', e => {
+    if (!ts) return;
+    const t = e.changedTouches[0], dx = t.clientX - ts.clientX, dy = t.clientY - ts.clientY;
+    if (Math.max(Math.abs(dx), Math.abs(dy)) > 20) move(Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : (dy > 0 ? 'down' : 'up'));
+    ts = null;
+  });
+
+  $('startBtn').onclick = startGame;
+  $('againBtn').onclick = startGame;
+
+  // 시작 화면 배경용 미리보기
+  floorIdx = 0; penalty = 0; startTime = performance.now();
+  setupFloor(); $('msg').textContent = '';
+  rafId = requestAnimationFrame(draw);
+})();
+</script>
+</body>
+</html>
